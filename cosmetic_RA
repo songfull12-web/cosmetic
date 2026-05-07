@@ -1,0 +1,53 @@
+import streamlit as st
+import pandas as pd
+import io
+
+# 1. 설정 및 데이터 로드
+st.set_page_config(page_title="글로벌 화장품 규제 스크리너", layout="wide")
+
+@st.cache_data
+def load_db():
+    # 깃허브에 올린 CSV 파일을 읽어옵니다.
+    return pd.read_csv('regulations.csv')
+
+db = load_db()
+
+# 2. 사이드바 국가 선택
+st.sidebar.header("🌐 대상 국가 설정")
+countries = st.sidebar.multiselect("확인할 국가", ["EU", "US_MoCRA", "China_NMPA"], default=["EU", "US_MoCRA"])
+
+# 3. 메인 화면
+st.title("🧪 화장품 전성분 규제 자동 검토")
+st.info("전성분을 입력하면 DB와 대조하여 규제 정보를 출력합니다.")
+
+# 전성분 입력 (이미지 텍스트를 복사해서 넣는 용도)
+raw_input = st.text_area("전성분 리스트 입력 (쉼표로 구분)", placeholder="Salicylic Acid, Phenoxyethanol...")
+
+if st.button("🚀 규제 스크리닝"):
+    if raw_input:
+        input_list = [i.strip() for i in raw_input.split(',')]
+        results = []
+
+        for ing in input_list:
+            # 부분 일치 검색 (대소문자 무시)
+            match = db[db['Ingredient'].str.contains(ing, case=False, na=False)]
+            
+            if not match.empty:
+                res = match.iloc[0].to_dict()
+                res['검토성분'] = ing
+                res['결과'] = "⚠️ 확인필요"
+            else:
+                res = {'검토성분': ing, '결과': "✅ 특이사항 없음", 'Source': "N/A"}
+            results.append(res)
+
+        res_df = pd.DataFrame(results)
+        st.subheader("📋 스크리닝 결과")
+        st.dataframe(res_df, use_container_width=True)
+
+        # 엑셀 다운로드 (영준님 요청 사항)
+        output = io.BytesIO()
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            res_df.to_excel(writer, index=False, sheet_name='Reg_Check')
+        st.download_button("📥 엑셀 결과 다운로드", output.getvalue(), "Reg_Check.xlsx")
+    else:
+        st.warning("성분을 입력해 주세요.")
